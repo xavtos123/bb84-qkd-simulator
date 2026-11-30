@@ -428,7 +428,23 @@ Reading those five rows, as output of this command and not as a link budget for 
 * At 28.07° on the way up the model QBER is `0.0526732145063` and the decoy column is already 0: with `μ = 0.8` the infinite-decoy expression does not clear the error-correction term, while the single-photon expression is still `0.00139389349409`. The session estimated 0.0625, leaked 15 Cascade bits plus the 8-bit tag, and emitted 2 bits. Same check as the zenith row: 63 bits remained after the sample, and `63 - 15 - 8 - 22 - 16 = 2`.
 * At 28.07° on the way down the geometry matches, and the sample QBER is 0. The diagnostic QBER on the sifted string is `0.0289855072464`. Cascade, given an estimate of 0, published 4 parity bits and left errors. Verification failed, the formula length is empty, and the final length is 0. The abort reason is `reconciliation_verification_failed`. A short sample can understate the error rate; the length formula is then not even reached.
 
-The JSON twin carries the same rows, the config that produced them, `parameter_notes`, `finite_key: false`, and `decoy_pulses_simulated: false`. No chart is written. Key bits are not written.
+The JSON twin carries the same rows, the config that produced them, `parameter_notes`, `finite_key: false`, and `decoy_pulses_simulated: false`. `bb84sim satellite` writes no chart. Key bits are not written.
+
+### Figures
+
+Figures by Xavier Frederick, drawn from `results/satellite_pass.csv` by the scripts in `tools/visuals/`.
+
+![Satellite-pass simulation by Xavier Frederick](docs/img/bb84_satellite_pass.gif)
+
+*Simulated, single illustrative pass; infinite-key bounds; not mission data. Generated from results/satellite_pass.csv (commit 9004c4a).*
+
+Satellite motion between the 5 real samples is interpolated for display. HUD values come only from the real samples.
+
+![Satellite-pass chart by Xavier Frederick](docs/img/bb84_satellite_pass.png)
+
+*Simulated, single illustrative pass; infinite-key bounds; not mission data. Generated from results/satellite_pass.csv (commit 9004c4a).*
+
+Of the 5 samples, 3 abort. Both 10° samples exceed the 11% QBER threshold, and the descending 28° sample fails reconciliation verification at 5.27% model QBER. The zenith sample yields 100 bits, and the ascending 28° sample yields 2 bits.
 
 ## Tests
 
@@ -478,7 +494,7 @@ Nothing in the results section is a secret-key rate of a physical system.
 
 Continuous integration is [`.github/workflows/ci.yml`](.github/workflows/ci.yml). On Ubuntu it installs the package with the `dev` extra and runs Ruff and pytest on Python 3.11 and 3.12.
 
-Layout: `src/bb84sim/` (channel, satellite downlink, Cascade, privacy amplification, pipeline, CLI), `examples/run_bb84.py`, `examples/generate_results.py`, and `tests/`.
+Layout: `src/bb84sim/` (channel, satellite downlink, Cascade, privacy amplification, pipeline, CLI), `examples/run_bb84.py`, `examples/generate_results.py`, `tests/`, and `tools/visuals/` (scripts that regenerate the satellite-pass figures; not part of the package or the tests).
 
 ## References
 

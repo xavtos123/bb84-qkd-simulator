@@ -11,3 +11,9 @@ htmlcov/
 .venv/
 dist/
 build/
+
+# Intermediate output of tools/visuals. The README copies live in docs/img/.
+tools/visuals/frames/
+tools/visuals/bb84_satellite_pass.gif
+tools/visuals/bb84_satellite_pass.mp4
+tools/visuals/bb84_satellite_pass_still_s2_90deg.png
