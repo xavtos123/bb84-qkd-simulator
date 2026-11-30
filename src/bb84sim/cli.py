@@ -1,14 +1,24 @@
-"""Command-line entry point: ``bb84sim run``."""
+"""Command-line entry point: ``bb84sim run`` and ``bb84sim satellite``."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
+from pathlib import Path
 
 from bb84sim.channel import FreeSpaceParams, NoiseModel
 from bb84sim.pipeline import ProtocolConfig, run_bb84
 from bb84sim.report import format_report
+from bb84sim.satellite import (
+    PIRANDOLA_800NM_ZENITH_TRANSMITTANCE,
+    DownlinkConfig,
+    SweepConfig,
+    simulate_pass,
+    write_pass_csv,
+    write_pass_json,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -60,7 +70,59 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--passes", type=int, default=4)
     run.add_argument("--min-sifted-bits", type=int, default=32)
     run.add_argument("--json", action="store_true", help="print metrics as JSON")
+    _add_satellite_parser(sub)
     return parser
+
+
+def _add_satellite_parser(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    satellite = sub.add_parser(
+        "satellite",
+        help="downlink pass: link budget plus BB84, Cascade, and privacy amplification",
+        description=(
+            "Simplified satellite-to-ground downlink. Writes one row per elevation "
+            "to CSV or JSON. Does not draw charts. Not a mission link budget and "
+            "not a finite-key analysis. Defaults are documented in the README and "
+            "in bb84sim.satellite.PARAMETER_NOTES."
+        ),
+    )
+    satellite.add_argument("--output", type=Path, required=True, help="CSV or JSON path")
+    satellite.add_argument(
+        "--format",
+        choices=("csv", "json"),
+        default=None,
+        help="output format; default is the --output suffix",
+    )
+    satellite.add_argument("--altitude-km", type=float, default=500.0)
+    satellite.add_argument("--wavelength-nm", type=float, default=800.0)
+    satellite.add_argument("--transmitter-waist-m", type=float, default=0.20)
+    satellite.add_argument("--transmitter-aperture-m", type=float, default=0.70)
+    satellite.add_argument("--receiver-aperture-m", type=float, default=0.80)
+    satellite.add_argument("--receiver-optical-efficiency", type=float, default=1.0)
+    satellite.add_argument("--detector-efficiency", type=float, default=0.4)
+    satellite.add_argument("--dark-count-rate-hz", type=float, default=25.0)
+    satellite.add_argument("--background-rate-hz", type=float, default=0.0)
+    satellite.add_argument("--gate-width-s", type=float, default=1e-9)
+    satellite.add_argument("--misalignment", type=float, default=0.0)
+    satellite.add_argument("--pointing-loss-db", type=float, default=0.0)
+    satellite.add_argument(
+        "--zenith-transmittance",
+        type=float,
+        default=PIRANDOLA_800NM_ZENITH_TRANSMITTANCE,
+    )
+    satellite.add_argument("--earth-radius-km", type=float, default=6371.0)
+    satellite.add_argument("--seed", type=int, default=1)
+    satellite.add_argument("--samples", type=int, default=5)
+    satellite.add_argument("--min-elevation-deg", type=float, default=20.0)
+    satellite.add_argument("--pulses-per-sample", type=int, default=4_000)
+    satellite.add_argument("--sample-fraction", type=float, default=0.1)
+    satellite.add_argument("--abort-threshold", type=float, default=0.11)
+    satellite.add_argument("--verification-bits", type=int, default=32)
+    satellite.add_argument("--pa-margin", type=int, default=64)
+    satellite.add_argument("--passes", type=int, default=4)
+    satellite.add_argument("--min-sifted-bits", type=int, default=32)
+    satellite.add_argument("--decoy-mu", type=float, default=0.8)
+    satellite.add_argument("--error-correction-efficiency", type=float, default=1.0)
+    satellite.add_argument("--sifting-factor", type=float, default=0.5)
 
 
 def config_from_args(args: argparse.Namespace) -> ProtocolConfig:
@@ -85,18 +147,78 @@ def config_from_args(args: argparse.Namespace) -> ProtocolConfig:
 def main(argv: list[str] | None = None) -> None:
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.command != "run":
-        parser.error(f"unknown command {args.command}")
     try:
-        config = config_from_args(args)
-        result = run_bb84(config)
+        if args.command == "run":
+            _run_session(args)
+        elif args.command == "satellite":
+            _run_satellite(args)
+        else:
+            parser.error(f"unknown command {args.command}")
     except ValueError as exc:
         parser.error(str(exc))
+
+
+def _run_session(args: argparse.Namespace) -> None:
+    config = config_from_args(args)
+    result = run_bb84(config)
     if args.json:
         json.dump(result.to_dict(), sys.stdout, indent=2, sort_keys=True)
         sys.stdout.write("\n")
     else:
         print(format_report(result))
+
+
+def _run_satellite(args: argparse.Namespace) -> None:
+    fmt = _output_format(args)
+    downlink = DownlinkConfig(
+        altitude_m=args.altitude_km * 1000.0,
+        wavelength_m=args.wavelength_nm * 1e-9,
+        transmitter_waist_m=args.transmitter_waist_m,
+        transmitter_aperture_diameter_m=args.transmitter_aperture_m,
+        receiver_aperture_diameter_m=args.receiver_aperture_m,
+        receiver_optical_efficiency=args.receiver_optical_efficiency,
+        detector_efficiency=args.detector_efficiency,
+        dark_count_rate_hz=args.dark_count_rate_hz,
+        background_rate_hz=args.background_rate_hz,
+        gate_width_s=args.gate_width_s,
+        misalignment_error=args.misalignment,
+        pointing_loss_db=args.pointing_loss_db,
+        zenith_transmittance=args.zenith_transmittance,
+        earth_radius_m=args.earth_radius_km * 1000.0,
+    )
+    sweep = SweepConfig(
+        seed=args.seed,
+        samples=args.samples,
+        min_elevation_rad=math.radians(args.min_elevation_deg),
+        pulses_per_sample=args.pulses_per_sample,
+        sample_fraction=args.sample_fraction,
+        abort_threshold=args.abort_threshold,
+        verification_bits=args.verification_bits,
+        privacy_margin_bits=args.pa_margin,
+        cascade_passes=args.passes,
+        min_sifted_bits=args.min_sifted_bits,
+        error_correction_efficiency=args.error_correction_efficiency,
+        signal_mean_photon_number=args.decoy_mu,
+        sifting_factor=args.sifting_factor,
+    )
+    result = simulate_pass(downlink, sweep)
+    if fmt == "csv":
+        write_pass_csv(args.output, result)
+    else:
+        write_pass_json(args.output, result)
+    print(f"wrote {args.output}")
+    print(f"samples {len(result.samples)} seed {sweep.seed}")
+
+
+def _output_format(args: argparse.Namespace) -> str:
+    if args.format is not None:
+        return str(args.format)
+    suffix = args.output.suffix.lower()
+    if suffix == ".csv":
+        return "csv"
+    if suffix == ".json":
+        return "json"
+    raise ValueError("pass --format csv or json, or use a .csv or .json output path")
 
 
 def _free_space_from_args(args: argparse.Namespace) -> FreeSpaceParams | None:
